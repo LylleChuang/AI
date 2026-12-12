@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101326">
+<title>星光音樂播放器｜MP3 × SRT</title>
+<style>
+:root{color-scheme:dark;--bg:#101326;--panel:#191e37;--panel2:#202744;--text:#f4f5ff;--muted:#9ca6c8;--accent:#a78bfa;--cyan:#67e8f9}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#39305f 0,transparent 55%),var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;padding:28px 16px 48px}
+.wrap{max-width:900px;margin:auto}.top{text-align:center;margin:10px 0 28px}.eyebrow{color:var(--cyan);letter-spacing:.22em;font-size:12px;font-weight:700}.top h1{font-size:clamp(28px,5vw,42px);margin:10px 0 8px}.top p{color:var(--muted);margin:0}
+.panel{background:linear-gradient(145deg,rgba(31,37,67,.96),rgba(22,27,49,.96));border:1px solid #343b60;border-radius:22px;padding:clamp(18px,4vw,30px);box-shadow:0 22px 70px #0005}
+label{display:block;font-weight:700;margin:0 0 9px}select{width:100%;padding:14px 44px 14px 15px;border-radius:12px;border:1px solid #495174;background:#11172c;color:var(--text);font-size:16px;outline:none}select:focus{border-color:var(--accent)}
+.song-meta{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin:12px 2px 22px}.visualizer{height:100px;border-radius:15px;background:#11172c;border:1px solid #303958;overflow:hidden;position:relative}.visualizer canvas{width:100%;height:100%;display:block}.viz-label{position:absolute;left:13px;top:10px;font-size:10px;letter-spacing:.15em;color:#7784ad}
+.lyrics{height:310px;overflow:hidden;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;margin:22px 0 18px;position:relative;mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent)}
+.lyric-line{width:100%;padding:8px 8px;font-size:clamp(14px,2.5vw,18px);line-height:1.55;color:#c3c9df;transition:opacity .25s,transform .25s;min-height:42px}
+.lyric-line.current{font-size:clamp(21px,4vw,30px);font-weight:800;color:#fff;text-shadow:0 0 22px #a78bfa99;transform:scale(1.02)}
+.lyric-line.near{color:#b8b3d8}.lyric-line.far{color:#a0a8c4}
+.empty-lyrics{color:var(--muted);line-height:1.8}
+.time-row{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;margin:14px 2px 7px}
+input[type=range]{width:100%;accent-color:var(--accent);cursor:pointer}
+.controls{display:flex;justify-content:center;align-items:center;gap:18px;margin:20px 0 8px}.control{border:0;border-radius:50%;width:46px;height:46px;background:#303958;color:white;font-size:18px;cursor:pointer}.control.main{width:64px;height:64px;background:linear-gradient(135deg,#a78bfa,#6d5ce7);font-size:25px;box-shadow:0 8px 28px #8b5cf655}.control:disabled{opacity:.35;cursor:not-allowed}.control:hover:not(:disabled){filter:brightness(1.15);transform:translateY(-1px)}
+.status{min-height:24px;text-align:center;color:var(--muted);font-size:13px;margin-top:15px}.status.error{color:#fda4af}.foot{color:#7f89a9;font-size:12px;line-height:1.8;text-align:center;margin:18px auto 0;max-width:700px}
+@media(max-width:520px){body{padding:18px 11px 32px}.lyrics{height:280px}.controls{gap:13px}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="top"><div class="eyebrow">PERSONAL MUSIC SPACE</div><h1>♫ 星光音樂播放器</h1><p>讓旋律與歌詞，在同一個節拍相遇</p></header>
+<section class="panel">
+<label for="songSelect">選擇歌曲</label>
+<select id="songSelect"><option value="">正在讀取 GitHub 音樂清單…</option></select>
+<div class="song-meta"><span id="songName">尚未選擇歌曲</span><span id="lyricState">等待載入歌詞</span></div>
+<div class="visualizer"><canvas id="wave"></canvas><span class="viz-label">LIVE AUDIO WAVEFORM</span></div>
+<div class="lyrics" id="lyrics"><div class="empty-lyrics">選擇歌曲後，按下播放鍵<br>即可享受同步歌詞</div></div>
+<div class="time-row"><span id="currentTime">00:00</span><span id="duration">00:00</span></div>
+<input id="seek" type="range" min="0" max="1000" value="0" aria-label="播放進度">
+<div class="controls">
+<button class="control" id="prev" title="上一首" aria-label="上一首">⏮</button>
+<button class="control main" id="play" title="播放歌曲" aria-label="播放歌曲">▶</button>
+<button class="control" id="next" title="下一首" aria-label="下一首">⏭</button>
+</div>
+<audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
+<div class="status" id="status" role="status">正在連線 GitHub…</div>
+</section>
+<p class="foot">音樂來源：GitHub · LylleChuang / AI<br>本頁可部署於 GitHub Pages，也可下載 HTML 在本地瀏覽器開啟（播放雲端歌曲仍需網路）。</p>
+</main>
+<script>
+"use strict";
+const OWNER="LylleChuang",REPO="AI",BRANCH="main";
+const API="https://api.github.com/repos/"+OWNER+"/"+REPO+"/git/trees/"+BRANCH+"?recursive=1";
+const RAW="https://raw.githubusercontent.com/"+OWNER+"/"+REPO+"/"+BRANCH+"/";
+const audio=document.getElementById("audio"),select=document.getElementById("songSelect");
+const lyricsBox=document.getElementById("lyrics"),statusBox=document.getElementById("status");
+const playBtn=document.getElementById("play"),seek=document.getElementById("seek");
+let songs=[],cues=[],activeIndex=-1,raf=0,audioCtx=null,analyser=null,sourceNode=null,canvasCtx=null;
+const canvas=document.getElementById("wave");
+function say(msg,error=false){statusBox.textContent=msg;statusBox.classList.toggle("error",error)}
+function rawUrl(path){return RAW+path.split("/").map(encodeURIComponent).join("/")}
+function parseSRT(text){
+ const normalized=text.replace(/^\uFEFF/,"").replace(/\r/g,"").trim();
+ const blocks=normalized.split(/\n\s*\n/);
+ const out=[];
+ for(const block of blocks){
+  const lines=block.split("\n");const ti=lines.findIndex(x=>x.includes("-->"));
+  if(ti<0)continue;
+  const m=lines[ti].match(/(\d{2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[,.](\d{1,3})/);
+  if(!m)continue;
+  const ms=(h,mi,s,f)=>((+h*3600)+(+mi*60)+(+s))*1000+(+(String(f).padEnd(3,"0")));
+  const start=ms(m[1],m[2],m[3],m[4]),end=ms(m[5],m[6],m[7],m[8]);
+  const text=lines.slice(ti+1).join(" ").replace(/<[^>]*>/g,"").trim();
+  if(text)out.push({start,end,text});
+ }
+ return out.sort((a,b)=>a.start-b.start);
+}
+async function loadLibrary(){
+ try{
+  const res=await fetch(API,{headers:{"Accept":"application/vnd.github+json"}});
+  if(!res.ok)throw new Error("GitHub API 回應 "+res.status+"，請確認儲存庫為公開狀態。");
+  const tree=await res.json();
+  if(tree.truncated)throw new Error("檔案清單過大，GitHub 未能完整回傳。");
+  const files=(tree.tree||[]).filter(x=>x.type==="blob");
+  const srtMap=new Map(files.filter(x=>/\.srt$/i.test(x.path)).map(x=>[x.path.replace(/\.srt$/i,"").toLowerCase(),x.path]));
+  songs=files.filter(x=>/\.mp3$/i.test(x.path)).map(x=>({name:x.path.split("/").pop().replace(/\.mp3$/i,""),path:x.path,lyric:srtMap.get(x.path.replace(/\.mp3$/i,"").toLowerCase())||null})).sort((a,b)=>a.name.localeCompare(b.name,"zh-Hant"));
+  select.innerHTML="";
+  if(!songs.length){select.add(new Option("找不到 MP3 檔案",""));say("此儲存庫目前沒有 MP3 檔案。");return}
+  select.add(new Option("請選擇一首歌曲",""));
+  songs.forEach((s,i)=>select.add(new Option(s.name+(s.lyric?"":"（沒有同名 SRT）"),String(i))));
+  say("已找到 "+songs.length+" 首 MP3 歌曲，請選擇想聽的音樂。");
+ }catch(e){select.innerHTML="";select.add(new Option("無法載入歌曲清單",""));say(e.message,true)}
+}
+async function chooseSong(i,autoplay=false){
+ if(i<0||i>=songs.length)return;
+ activeIndex=i;const song=songs[i];
+ audio.pause();cancelAnimationFrame(raf);cues=[];renderLyrics(-1);
+ audio.src=rawUrl(song.path);audio.load();
+ document.getElementById("songName").textContent=song.name;
+ document.getElementById("lyricState").textContent=song.lyric?"歌詞載入中…":"找不到同名 SRT";
+ select.value=String(i);seek.value=0;playBtn.textContent="▶";
+ if(song.lyric){
+  try{
+   const r=await fetch(rawUrl(song.lyric));if(!r.ok)throw new Error("SRT 讀取失敗");
+   cues=parseSRT(await r.text());
+   document.getElementById("lyricState").textContent=cues.length?"歌詞已同步 · "+cues.length+" 句":"SRT 沒有可辨識的字幕";
+   renderLyrics(-1);
+  }catch(e){document.getElementById("lyricState").textContent="歌詞讀取失敗";say("歌詞檔讀取失敗："+e.message,true)}
+ }else{document.getElementById("lyricState").textContent="沒有同名 SRT 歌詞"}
+ say("已選擇："+song.name);
+ if(autoplay)await startPlayback();
+}
+function renderLyrics(index){
+ lyricsBox.innerHTML="";
+ if(!cues.length){const d=document.createElement("div");d.className="empty-lyrics";d.textContent=activeIndex>=0?"這首歌曲沒有可顯示的 SRT 歌詞":"選擇歌曲後，按下播放鍵即可享受同步歌詞";lyricsBox.appendChild(d);return}
+ const center=index<0?0:index;
+ for(let j=center-2;j<=center+2;j++){
+  const line=document.createElement("div");line.className="lyric-line";
+  if(j===center)line.classList.add("current");else if(Math.abs(j-center)===1)line.classList.add("near");else line.classList.add("far");
+  line.style.opacity=j===center?"1":Math.abs(j-center)===1?".48":".2";
+  line.textContent=cues[j]?.text||" ";lyricsBox.appendChild(line);
+ }
+}
+function syncLyrics(){
+ if(!cues.length)return;
+ const t=audio.currentTime*1000;
+ let lo=0,hi=cues.length-1,found=-1;
+ while(lo<=hi){const mid=(lo+hi)>>1;if(cues[mid].start<=t){found=mid;lo=mid+1}else hi=mid-1}
+ if(found>=0&&t<=cues[found].end+500){if(found!==lastCue){lastCue=found;renderLyrics(found)}}else if(found!==lastCue){lastCue=found;renderLyrics(found)}
+}
+let lastCue=-2;
+function fmt(sec){if(!Number.isFinite(sec))return"00:00";return String(Math.floor(sec/60)).padStart(2,"0")+":"+String(Math.floor(sec%60)).padStart(2,"0")}
+function setupAudioGraph(){
+ if(audioCtx)return;
+ const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+ try{audioCtx=new AC();analyser=audioCtx.createAnalyser();analyser.fftSize=128;sourceNode=audioCtx.createMediaElementSource(audio);sourceNode.connect(analyser);analyser.connect(audioCtx.destination)}catch(e){audioCtx=null;analyser=null}
+}
+async function startPlayback(){
+ if(activeIndex<0){if(!songs.length)return;await chooseSong(0,false)}
+ try{setupAudioGraph();if(audioCtx&&audioCtx.state==="suspended")await audioCtx.resume();await audio.play();playBtn.textContent="Ⅱ";say("正在播放："+songs[activeIndex].name);drawWave()}catch(e){say("無法播放音訊。請確認網路連線，並再次按播放鍵。",true)}
+}
+function drawWave(){
+ cancelAnimationFrame(raf);const dpr=window.devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;
+ canvas.width=Math.max(1,w*dpr);canvas.height=Math.max(1,h*dpr);canvasCtx=canvas.getContext("2d");canvasCtx.setTransform(dpr,0,0,dpr,0,0);
+ const bars=48,data=analyser?new Uint8Array(analyser.frequencyBinCount):null;
+ function frame(){
+  const ctx=canvasCtx,W=canvas.clientWidth,H=canvas.clientHeight;ctx.clearRect(0,0,W,H);
+  if(analyser&&data)analyser.getByteFrequencyData(data);
+  const gap=4,bw=(W-(bars-1)*gap)/bars;
+  for(let i=0;i<bars;i++){
+   const v=analyser&&data?data[Math.floor(i*data.length/bars)]/255:(audio.paused?.08:.18+Math.abs(Math.sin(Date.now()/240+i*.65))*.42);
+   const bh=Math.max(4,v*(H*.72));const x=i*(bw+gap),y=(H-bh)/2;
+   const grad=ctx.createLinearGradient(0,y,0,y+bh);grad.addColorStop(0,"#67e8f9");grad.addColorStop(1,"#a78bfa");ctx.fillStyle=grad;
+   ctx.beginPath();ctx.roundRect(x,y,bw,bh,bw/2);ctx.fill();
+  }
+  if(!audio.paused)raf=requestAnimationFrame(frame);
+ }
+ frame();
+}
+select.addEventListener("change",()=>{const i=Number(select.value);if(select.value!=="")chooseSong(i,false)});
+playBtn.addEventListener("click",()=>audio.paused?startPlayback():(audio.pause(),playBtn.textContent="▶",say("已暫停播放")));
+document.getElementById("prev").addEventListener("click",()=>{if(songs.length)chooseSong((activeIndex-1+songs.length)%songs.length,true)});
+document.getElementById("next").addEventListener("click",()=>{if(songs.length)chooseSong((activeIndex+1)%songs.length,true)});
+audio.addEventListener("timeupdate",()=>{document.getElementById("currentTime").textContent=fmt(audio.currentTime);document.getElementById("duration").textContent=fmt(audio.duration);if(Number.isFinite(audio.duration)&&!seek.matches(":active"))seek.value=String(audio.currentTime/audio.duration*1000);syncLyrics()});
+seek.addEventListener("input",()=>{if(Number.isFinite(audio.duration))audio.currentTime=Number(seek.value)/1000*audio.duration});
+audio.addEventListener("play",()=>{playBtn.textContent="Ⅱ";drawWave()});
+audio.addEventListener("pause",()=>{playBtn.textContent="▶";cancelAnimationFrame(raf);drawWave()});
+audio.addEventListener("ended",()=>{if(activeIndex<songs.length-1)chooseSong(activeIndex+1,true);else{playBtn.textContent="▶";say("播放完畢。")}});
+audio.addEventListener("error",()=>say("音訊載入失敗，請確認 MP3 檔案可公開存取。",true));
+window.addEventListener("resize",()=>drawWave());
+loadLibrary().then(()=>drawWave());
+</script>
+</body>
+</html>
