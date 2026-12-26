@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LINE 貼圖切割與去背工具</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --panel: #ffffff;
+      --border: #dde3ea;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --primary: #06c755;
+      --primary-hover: #05b34c;
+      --secondary: #2563eb;
+      --secondary-hover: #1d4ed8;
+      --checker-a: #eef1f5;
+      --checker-b: #d6dde6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .app {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      min-height: 100vh;
+    }
+    .sidebar {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+    }
+    h1 {
+      font-size: 1.15rem;
+      margin: 0 0 4px;
+    }
+    .hint {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin: 0;
+      line-height: 1.45;
+    }
+    .group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .group-label {
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+    .upload-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+    }
+    .upload-btn:hover { background: var(--primary-hover); }
+    input[type="file"] { display: none; }
+    .grid-options {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .grid-btn {
+      padding: 10px 6px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--text);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .grid-btn.active {
+      background: #e8fbf0;
+      border-color: var(--primary);
+      color: #047835;
+    }
+    button.action-btn {
+      padding: 11px 14px;
+      border: none;
+      border-radius: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+    }
+    .btn-zip { background: var(--secondary); }
+    .btn-zip:hover { background: var(--secondary-hover); }
+    .btn-all { background: #374151; }
+    .btn-all:hover { background: #1f2937; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .range-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .status {
+      font-size: 0.85rem;
+      color: #047835;
+      background: #ecfdf3;
+      border: 1px solid #bbf7d0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      min-height: 40px;
+      line-height: 1.4;
+    }
+    .main {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      margin: 0 0 12px;
+    }
+    .source-preview {
+      max-width: 320px;
+      max-height: 320px;
+      width: auto;
+      height: auto;
+      display: block;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .tiles-grid {
+      display: grid;
+      gap: 10px;
+    }
+    .tiles-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tiles-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .tiles-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .tile {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background-image:
+        linear-gradient(45deg, var(--checker-b) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--checker-b) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--checker-b) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--checker-b) 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+      background-color: var(--checker-a);
+      position: relative;
+      aspect-ratio: 1 / 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tile img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .tile-badge {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      background: rgba(17, 24, 39, 0.72);
+      color: #fff;
+      font-size: 0.72rem;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div>
+        <h1>LINE 貼圖切割與去背</h1>
+        <p class="hint">自動去除 #00FF00 與相近綠幕，輸出 320×320 PNG，相容 iPhone iOS 檔案下載。</p>
+      </div>
+
+      <div class="group">
+        <label class="upload-btn" for="fileInput">上傳圖片</label>
+        <input id="fileInput" type="file" accept="image/*" />
+      </div>
+
+      <div class="group">
+        <div class="group-label">切割張數（平均切割）</div>
+        <div class="grid-options">
+          <button class="grid-btn" data-grid="2">4格 (2×2)</button>
+          <button class="grid-btn" data-grid="3">9格 (3×3)</button>
+          <button class="grid-btn active" data-grid="4">16格 (4×4)</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="range-row">
+          <span class="group-label">綠幕去背容差</span>
+          <span id="tolValue">95</span>
+        </div>
+        <input id="tolerance" type="range" min="30" max="170" value="95" />
+      </div>
+
+      <div class="group">
+        <button id="downloadZipBtn" class="action-btn btn-zip" disabled>下載 ZIP 壓縮檔</button>
+        <button id="downloadAllBtn" class="action-btn btn-all" disabled>下載所有圖片</button>
+      </div>
+
+      <div id="status" class="status">請先上傳圖片（支援 JPG / PNG / WEBP）。</div>
+    </aside>
+
+    <main class="main">
+      <section class="card">
+        <h2 class="card-title">瀏覽上傳的圖片</h2>
+        <img id="sourcePreview" class="source-preview" alt="尚未上傳圖片" style="display:none;" />
+        <p id="emptySource" class="hint">尚未選擇圖片。</p>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">切割後的圖片（已去除 #00FF00 與相近綠色）</h2>
+        <div id="tilesGrid" class="tiles-grid cols-4"></div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById('fileInput');
+    const sourcePreview = document.getElementById('sourcePreview');
+    const emptySource = document.getElementById('emptySource');
+    const tilesGrid = document.getElementById('tilesGrid');
+    const gridBtns = document.querySelectorAll('.grid-btn');
+    const toleranceEl = document.getElementById('tolerance');
+    const tolValueEl = document.getElementById('tolValue');
+    const downloadZipBtn = document.getElementById('downloadZipBtn');
+    const downloadAllBtn = document.getElementById('downloadAllBtn');
+    const statusEl = document.getElementById('status');
+
+    let gridSize = 4; // 2=4格, 3=9格, 4=16格
+    let sourceImg = null;
+    let stickerItems = []; // { name, dataUrl, blob }
+
+    gridBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        gridBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        gridSize = Number(btn.dataset.grid);
+        tilesGrid.className = `tiles-grid cols-${gridSize}`;
+        if (sourceImg) processImage();
+      });
+    });
+
+    toleranceEl.addEventListener('input', () => {
+      tolValueEl.textContent = toleranceEl.value;
+      if (sourceImg) processImage();
+    });
+
+    fileInput.addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+          sourceImg = img;
+          sourcePreview.src = ev.target.result;
+          sourcePreview.style.display = 'block';
+          emptySource.style.display = 'none';
+          processImage();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // 計算與 #00FF00 的色度距離並去除綠幕與溢色
+    function removeGreenScreen(ctx, width, height, tolerance) {
+      const imgData = ctx.getImageData(0, 0, width, height);
+      const d = imgData.data;
+      const softBand = Math.max(20, tolerance * 0.45);
+
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i];
+        const g = d[i + 1];
+        const b = d[i + 2];
+        const a = d[i + 3];
+        if (a === 0) continue;
+
+        // 歐氏距離（以 #00FF00 為基準）
+        const dist = Math.hypot(r - 0, g - 255, b - 0);
+        const greenDominance = g - Math.max(r, b);
+
+        if (dist <= tolerance || (greenDominance > 55 && g > 115)) {
+          d[i + 3] = 0;
+        } else if (dist <= tolerance + softBand || greenDominance > 25) {
+          const factor = Math.min(1, Math.max(0, (dist - tolerance) / softBand));
+          d[i + 3] = Math.round(a * factor * 0.5);
+          // 抑制邊緣綠溢色
+          if (d[i + 1] > Math.max(r, b)) {
+            d[i + 1] = Math.round((r + b) * 0.55);
+          }
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    function canvasToBlob(canvas) {
+      return new Promise(resolve => canvas.toBlob(b => resolve(b), 'image/png'));
+    }
+
+    async function resizeCanvas(srcCanvas, targetW, targetH) {
+      const out = document.createElement('canvas');
+      out.width = targetW;
+      out.height = targetH;
+      const ctx = out.getContext('2d');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      const scale = Math.min(targetW / srcCanvas.width, targetH / srcCanvas.height);
+      const drawW = srcCanvas.width * scale;
+      const drawH = srcCanvas.height * scale;
+      const dx = (targetW - drawW) / 2;
+      const dy = (targetH - drawH) / 2;
+      ctx.drawImage(srcCanvas, dx, dy, drawW, drawH);
+      return out;
+    }
+
+    async function processImage() {
+      const tol = Number(toleranceEl.value);
+      const cellW = sourceImg.naturalWidth / gridSize;
+      const cellH = sourceImg.naturalHeight / gridSize;
+
+      tilesGrid.innerHTML = '';
+      stickerItems = [];
+      statusEl.textContent = '正在切割與去背處理中...';
+
+      for (let row = 0; row < gridSize; row++) {
+        for (let col = 0; col < gridSize; col++) {
+          const idx = row * gridSize + col + 1;
+          const workCanvas = document.createElement('canvas');
+          workCanvas.width = 320;
+          workCanvas.height = 320;
+          const wctx = workCanvas.getContext('2d');
+          wctx.imageSmoothingEnabled = true;
+          wctx.imageSmoothingQuality = 'high';
+
+          wctx.drawImage(
+            sourceImg,
+            col * cellW, row * cellH, cellW, cellH,
+            0, 0, 320, 320
+          );
+          removeGreenScreen(wctx, 320, 320, tol);
+
+          const blob = await canvasToBlob(workCanvas);
+          const dataUrl = workCanvas.toDataURL('image/png');
+          const fileName = `${String(idx).padStart(2, '0')}.png`;
+          stickerItems.push({ name: fileName, dataUrl, blob, canvas: workCanvas });
+
+          const tile = document.createElement('div');
+          tile.className = 'tile';
+          tile.innerHTML = `<span class="tile-badge">#${idx}</span><img src="${dataUrl}" alt="貼圖 ${idx}" />`;
+          tilesGrid.appendChild(tile);
+        }
+      }
+
+      downloadZipBtn.disabled = false;
+      downloadAllBtn.disabled = false;
+      statusEl.textContent = `已完成 ${gridSize * gridSize} 張 320×320 去背貼圖。`;
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2500);
+    }
+
+    downloadAllBtn.addEventListener('click', async () => {
+      if (!stickerItems.length) return;
+      statusEl.textContent = '正在依序下載所有 320×320 圖片...';
+      for (let i = 0; i < stickerItems.length; i++) {
+        triggerDownload(stickerItems[i].blob, stickerItems[i].name);
+        await new Promise(r => setTimeout(r, 260)); // 提高 iOS Safari 連續下載成功率
+      }
+      statusEl.textContent = '已完成所有圖片下載。';
+    });
+
+    // CRC32 與無壓縮 ZIP 封裝器（支援 iPhone iOS 檔案 App 解壓縮）
+    const crcTable = (() => {
+      const t = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        t[n] = c >>> 0;
+      }
+      return t;
+    })();
+
+    function crc32(bytes) {
+      let c = 0xffffffff;
+      for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+      return (c ^ 0xffffffff) >>> 0;
+    }
+
+    function buildZip(entries) {
+      // entries: [{ name: string, bytes: Uint8Array }]
+      const encoder = new TextEncoder();
+      const localParts = [];
+      const centralParts = [];
+      let offset = 0;
+
+      for (const entry of entries) {
+        const nameBytes = encoder.encode(entry.name);
+        const data = entry.bytes;
+        const sum = crc32(data);
+
+        const localHeader = new Uint8Array(30 + nameBytes.length);
+        const lv = new DataView(localHeader.buffer);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0x0800, true); // UTF-8
+        lv.setUint16(8, 0, true); // STORE
+        lv.setUint16(10, 0, true);
+        lv.setUint16(12, 0x21, true);
+        lv.setUint32(14, sum, true);
+        lv.setUint32(18, data.length, true);
+        lv.setUint32(22, data.length, true);
+        lv.setUint16(26, nameBytes.length, true);
+        lv.setUint16(28, 0, true);
+        localHeader.set(nameBytes, 30);
+
+        localParts.push(localHeader, data);
+
+        const centralHeader = new Uint8Array(46 + nameBytes.length);
+        const cv = new DataView(centralHeader.buffer);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(8, 0x0800, true);
+        cv.setUint16(10, 0, true);
+        cv.setUint16(12, 0, true);
+        cv.setUint16(14, 0x21, true);
+        cv.setUint32(16, sum, true);
+        cv.setUint32(20, data.length, true);
+        cv.setUint32(24, data.length, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint16(30, 0, true);
+        cv.setUint16(32, 0, true);
+        cv.setUint16(34, 0, true);
+        cv.setUint16(36, 0, true);
+        cv.setUint32(38, 0, true);
+        cv.setUint32(42, offset, true);
+        centralHeader.set(nameBytes, 46);
+
+        centralParts.push(centralHeader);
+        offset += localHeader.length + data.length;
+      }
+
+      const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
+      const eocd = new Uint8Array(22);
+      const ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(4, 0, true);
+      ev.setUint16(6, 0, true);
+      ev.setUint16(8, entries.length, true);
+      ev.setUint16(10, entries.length, true);
+      ev.setUint32(12, centralSize, true);
+      ev.setUint32(16, offset, true);
+      ev.setUint16(20, 0, true);
+
+      return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+    }
+
+    downloadZipBtn.addEventListener('click', async () => {
+      if (!stickerItems.length) return;
+      statusEl.textContent = '正在產生 ZIP 壓縮檔（含 main.png 與 tab.png）...';
+
+      const entries = [];
+      for (const item of stickerItems) {
+        const buf = new Uint8Array(await item.blob.arrayBuffer());
+        entries.push({ name: item.name, bytes: buf });
+      }
+
+      const firstCanvas = stickerItems[0].canvas;
+      const mainCanvas = await resizeCanvas(firstCanvas, 240, 240);
+      const tabCanvas = await resizeCanvas(firstCanvas, 96, 74);
+
+      const mainBlob = await canvasToBlob(mainCanvas);
+      const tabBlob = await canvasToBlob(tabCanvas);
+
+      entries.push({ name: 'main.png', bytes: new Uint8Array(await mainBlob.arrayBuffer()) });
+      entries.push({ name: 'tab.png', bytes: new Uint8Array(await tabBlob.arrayBuffer()) });
+
+      const zipBlob = buildZip(entries);
+      triggerDownload(zipBlob, `line_stickers_${gridSize * gridSize}.zip`);
+      statusEl.textContent = 'ZIP 下載完成（內含 320×320 貼圖、main.png、tab.png）。';
+    });
+  </script>
+</body>
+</html>
